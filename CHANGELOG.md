@@ -1,3 +1,10 @@
+# [3.2.0](https://github.com/gravitee-io/gravitee-json-validation/compare/3.1.0...3.2.0) (2026-12-11)
+
+
+### Features
+
+* stop a pattern match that runs longer than one second ([#52](https://github.com/gravitee-io/gravitee-json-validation/issues/52)) ([9d714e8](https://github.com/gravitee-io/gravitee-json-validation/commit/9d714e850560d3155b747a86d6cc765dc3e03435))
+
 # [3.1.0](https://github.com/gravitee-io/gravitee-json-validation/compare/3.0.5...3.1.0) (2026-11-23)
 
 

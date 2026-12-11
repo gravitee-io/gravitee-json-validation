@@ -39,6 +39,8 @@ import com.networknt.schema.dialect.Draft7;
 import com.networknt.schema.format.Format;
 import com.networknt.schema.keyword.AnnotationKeyword;
 import com.networknt.schema.path.PathType;
+import com.networknt.schema.regex.RegularExpression;
+import com.networknt.schema.regex.RegularExpressionFactory;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -78,6 +80,14 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
     }
 
     /**
+     * Compiles every pattern a schema declares, for the registry and for the property names this class matches itself
+     * during branch selection and default injection: a match outside it would escape its time bound.
+     */
+    private static final RegularExpressionFactory REGULAR_EXPRESSIONS = new TimeLimitedRegularExpressionFactory(
+        TimeLimitedRegularExpressionFactory.DEFAULT_TIME_LIMIT
+    );
+
+    /**
      * Factory that compiles JSON schema strings into Schema objects. Built once because:
      *   - Draft 7 is the default when a schema omits $schema. 2019-09 and 2020-12 are registered as well:
      *     plugin schemas (for example ai-prompt-token-tracking) declare those dialects, and a registry that
@@ -85,6 +95,7 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
      *   - formatAssertionsEnabled(true) — Draft 7 treats formats as annotations by default; flip to assertions so
      *     regex/format violations actually fail validation.
      *   - pathType(PathType.LEGACY) — emits $.foo.bar style paths (matches old everit output, keeps findObject happy).
+     *   - regularExpressionFactory — bounds the time of each pattern match, which a schema can otherwise make exponential.
      */
     private static final SchemaRegistry SCHEMA_REGISTRY = SchemaRegistry.withDialects(
         List.of(
@@ -93,7 +104,13 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
             withGraviteeKeywords(Draft202012.getInstance())
         ),
         builder ->
-            builder.schemaRegistryConfig(SchemaRegistryConfig.builder().formatAssertionsEnabled(true).pathType(PathType.LEGACY).build())
+            builder.schemaRegistryConfig(
+                SchemaRegistryConfig.builder()
+                    .formatAssertionsEnabled(true)
+                    .pathType(PathType.LEGACY)
+                    .regularExpressionFactory(REGULAR_EXPRESSIONS)
+                    .build()
+            )
     );
 
     @Override
@@ -837,10 +854,11 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
     // -------------------------------------------------------------------------
 
     /** Property names a schema accepts: everything, unless it sets {@code additionalProperties: false}. */
-    private record AllowedProperties(Set<String> declared, List<Pattern> patterns, boolean restricted) implements Predicate<String> {
+    private record AllowedProperties(Set<String> declared, List<RegularExpression> patterns, boolean restricted) implements
+        Predicate<String> {
         @Override
         public boolean test(String name) {
-            return !restricted || declared.contains(name) || patterns.stream().anyMatch(pattern -> pattern.matcher(name).find());
+            return !restricted || declared.contains(name) || patterns.stream().anyMatch(pattern -> pattern.matches(name));
         }
 
         boolean allMatch(ObjectNode object) {
@@ -864,14 +882,14 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
             properties.fieldNames().forEachRemaining(declared::add);
         }
 
-        List<Pattern> patterns = new ArrayList<>();
+        List<RegularExpression> patterns = new ArrayList<>();
         JsonNode patternProperties = schema.get("patternProperties");
         if (patternProperties != null && patternProperties.isObject()) {
             patternProperties
                 .fieldNames()
                 .forEachRemaining(patternStr -> {
                     try {
-                        patterns.add(Pattern.compile(patternStr));
+                        patterns.add(REGULAR_EXPRESSIONS.getRegularExpression(patternStr));
                     } catch (PatternSyntaxException e) {
                         // ignore invalid patterns in schema
                     }

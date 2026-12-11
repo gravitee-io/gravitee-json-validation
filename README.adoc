@@ -266,6 +266,10 @@ The library supports both `regex` and `java-regex` format validators for validat
 }
 ----
 
+=== Pattern Match Time Limit
+
+Each `pattern` and `patternProperties` match is stopped after 1 second, and the value is refused with an `InvalidJsonException` naming the pattern. Some patterns, such as `^(a|aa){1,40}$`, backtrack for minutes on a short value, and schemas may come from uploaded plugins.
+
 === Unique Item Properties
 
 The `uniqueItemProperties` keyword, inspired by ajv-keywords, requires each listed property to have a different value on every item of an array. Standard JSON Schema cannot express it: `uniqueItems` compares whole items. Each property is checked on its own, and numbers are compared by value (`1` and `1.0` are the same).

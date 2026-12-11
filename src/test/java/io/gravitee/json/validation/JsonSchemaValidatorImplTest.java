@@ -18,12 +18,14 @@ package io.gravitee.json.validation;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.networknt.schema.Schema;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1829,6 +1831,64 @@ class JsonSchemaValidatorImplTest {
                 """
                 {"http":{"keepAliveTimeout":30000,"readTimeout":7777,"idleTimeout":60000,"connectTimeout":5000,"maxConcurrentConnections":100,"clearTextUpgrade":true,"followRedirects":false,"keepAlive":true,"pipelining":false,"propagateClientAcceptEncoding":false,"useCompression":true,"version":"HTTP_1_1"},"ssl":{"trustStore":{"path":"...","type":"PEM"},"hostnameVerifier":false,"trustAll":false}}"""
             );
+        }
+    }
+
+    @Nested
+    class RegexMatchTimeLimit {
+
+        @Test
+        void should_refuse_a_value_whose_pattern_match_exceeds_the_time_limit() {
+            String schema = """
+                {"type":"object","properties":{"v":{"type":"string","pattern":"^(a|aa){1,40}$"}}}""";
+            String json = "{\"v\":\"" + "a".repeat(60) + "!\"}";
+
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                assertThatThrownBy(() -> validator.validate(schema, json))
+                    .isInstanceOf(InvalidJsonException.class)
+                    .hasMessageContaining("^(a|aa){1,40}$")
+                    .hasMessageContaining("took longer than")
+            );
+        }
+
+        @Test
+        void should_refuse_a_property_name_whose_pattern_match_exceeds_the_time_limit() {
+            String schema = """
+                {"type":"object","patternProperties":{"^\\\\w+\\\\w+\\\\w+\\\\w+\\\\w+\\\\w+$":{"type":"string"}}}""";
+            String json = "{\"" + "a".repeat(200) + "!\":\"x\"}";
+
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                assertThatThrownBy(() -> validator.validate(schema, json))
+                    .isInstanceOf(InvalidJsonException.class)
+                    .hasMessageContaining("took longer than")
+            );
+        }
+
+        @Test
+        void should_bound_the_pattern_matches_of_branch_selection_and_default_injection() {
+            String slowKey = "a".repeat(60) + "!";
+            String schema = """
+                {"type":"object","properties":{"conf":{"type":"object","default":{"%s":"x"},"oneOf":[
+                  {"type":"object","additionalProperties":false,"patternProperties":{"^(?=a)(a|aa){1,40}$":{}}},
+                  {"type":"object","additionalProperties":false,"properties":{"b":{"type":"string"}}}
+                ]}}}""".formatted(slowKey);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                assertThatThrownBy(() -> validator.validate(schema, "{}"))
+                    .isInstanceOf(InvalidJsonException.class)
+                    .hasMessageContaining("took longer than")
+            );
+        }
+
+        @Test
+        void should_still_apply_a_pattern_that_matches_in_time() {
+            String schema = """
+                {"type":"object","properties":{"v":{"type":"string","pattern":"^\\\\d+(\\\\.\\\\d+)+$"}}}""";
+
+            assertThat(validator.validate(schema, "{\"v\":\"1.2.3\"}")).isEqualTo("{\"v\":\"1.2.3\"}");
+            assertThatThrownBy(() -> validator.validate(schema, "{\"v\":\"1.x\"}"))
+                .isInstanceOf(InvalidJsonException.class)
+                .hasMessageNotContaining("took longer than");
         }
     }
 }

@@ -1865,6 +1865,22 @@ class JsonSchemaValidatorImplTest {
         }
 
         @Test
+        void should_bound_the_pattern_matches_of_branch_selection_and_default_injection() {
+            String slowKey = "a".repeat(60) + "!";
+            String schema = """
+                {"type":"object","properties":{"conf":{"type":"object","default":{"%s":"x"},"oneOf":[
+                  {"type":"object","additionalProperties":false,"patternProperties":{"^(?=a)(a|aa){1,40}$":{}}},
+                  {"type":"object","additionalProperties":false,"properties":{"b":{"type":"string"}}}
+                ]}}}""".formatted(slowKey);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                assertThatThrownBy(() -> validator.validate(schema, "{}"))
+                    .isInstanceOf(InvalidJsonException.class)
+                    .hasMessageContaining("took longer than")
+            );
+        }
+
+        @Test
         void should_still_apply_a_pattern_that_matches_in_time() {
             String schema = """
                 {"type":"object","properties":{"v":{"type":"string","pattern":"^\\\\d+(\\\\.\\\\d+)+$"}}}""";

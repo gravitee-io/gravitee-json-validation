@@ -85,6 +85,7 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
      *   - formatAssertionsEnabled(true) — Draft 7 treats formats as annotations by default; flip to assertions so
      *     regex/format violations actually fail validation.
      *   - pathType(PathType.LEGACY) — emits $.foo.bar style paths (matches old everit output, keeps findObject happy).
+     *   - regularExpressionFactory — bounds the time of each pattern match, which a schema can otherwise make exponential.
      */
     private static final SchemaRegistry SCHEMA_REGISTRY = SchemaRegistry.withDialects(
         List.of(
@@ -93,7 +94,15 @@ public class JsonSchemaValidatorImpl implements JsonSchemaValidator {
             withGraviteeKeywords(Draft202012.getInstance())
         ),
         builder ->
-            builder.schemaRegistryConfig(SchemaRegistryConfig.builder().formatAssertionsEnabled(true).pathType(PathType.LEGACY).build())
+            builder.schemaRegistryConfig(
+                SchemaRegistryConfig.builder()
+                    .formatAssertionsEnabled(true)
+                    .pathType(PathType.LEGACY)
+                    .regularExpressionFactory(
+                        new TimeLimitedRegularExpressionFactory(TimeLimitedRegularExpressionFactory.DEFAULT_TIME_LIMIT)
+                    )
+                    .build()
+            )
     );
 
     @Override
